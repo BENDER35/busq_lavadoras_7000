@@ -15,6 +15,7 @@ import json
 import subprocess
 import sys
 import time
+import urllib.parse
 from datetime import datetime, timezone
 
 GH_REPO = "BENDER35/busq_lavadoras_7000"
@@ -84,42 +85,46 @@ def comparar(timeout: int) -> int:
 
 
 def prueba(timeout: int) -> int:
-    tag = f"mirror-test-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
+    sello = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+    tag_gh = f"mirror-gh-{sello}"
+    tag_gl = f"mirror-gl-{sello}"
     commit = sha_github()
-    print(f"Tag de prueba: {tag} (desde {commit[:12]})")
+    print(f"Tags de prueba: {tag_gh} (GitHub) y {tag_gl} (GitLab), desde {commit[:12]}")
 
-    codigo, salida = gh("-X", "POST", f"repos/{GH_REPO}/git/refs", "-f", f"ref=refs/tags/{tag}", "-f", f"sha={commit}")
-    if codigo != 0:
-        print(f"FALLO al crear el tag en GitHub: {salida}")
-        return 1
-
-    def en_gitlab() -> bool:
+    def en_gitlab(nombre: str) -> bool:
         codigo, salida = gl(f"projects/{GL_PROYECTO}/repository/tags?per_page=100")
         if codigo != 0:
             return False
         try:
-            return any(t["name"] == tag for t in json.loads(salida))
+            return any(t["name"] == nombre for t in json.loads(salida))
         except (ValueError, KeyError, TypeError):
             return False
 
-    def en_github() -> bool:
-        codigo, _ = gh(f"repos/{GH_REPO}/git/ref/tags/{tag}")
+    def en_github(nombre: str) -> bool:
+        codigo, _ = gh(f"repos/{GH_REPO}/git/ref/tags/{nombre}")
         return codigo == 0
 
-    exito = esperar(en_gitlab, "GitHub -> GitLab (tag replicado)", timeout)
+    codigo, salida = gh("-X", "POST", f"repos/{GH_REPO}/git/refs", "-f", f"ref=refs/tags/{tag_gh}", "-f", f"sha={commit}")
+    if codigo != 0:
+        print(f"FALLO al crear el tag en GitHub: {salida}")
+        return 1
 
-    codigo, salida = gl("-X", "POST", f"projects/{GL_PROYECTO}/repository/tags", "-F", f"tag_name={tag}", "-F", f"ref={commit}")
+    exito = esperar(lambda: en_gitlab(tag_gh), "GitHub -> GitLab (tag replicado)", timeout)
+
+    parametros = urllib.parse.urlencode({"tag_name": tag_gl, "ref": commit})
+    codigo, salida = gl("-X", "POST", f"projects/{GL_PROYECTO}/repository/tags?{parametros}")
     if codigo != 0:
         print(f"FALLO al crear el tag en GitLab: {salida}")
         exito = False
     else:
-        exito = esperar(en_github, "GitLab -> GitHub (tag replicado)", timeout) and exito
+        exito = esperar(lambda: en_github(tag_gl), "GitLab -> GitHub (tag replicado)", timeout) and exito
 
-    gh("-X", "DELETE", f"repos/{GH_REPO}/git/refs/tags/{tag}")
-    gl("-X", "DELETE", f"projects/{GL_PROYECTO}/repository/tags/{tag}")
+    for nombre in (tag_gh, tag_gl):
+        gh("-X", "DELETE", f"repos/{GH_REPO}/git/refs/tags/{nombre}")
+        gl("-X", "DELETE", f"projects/{GL_PROYECTO}/repository/tags/{urllib.parse.quote(nombre)}")
 
     def borrado() -> bool:
-        return not en_github() and not en_gitlab()
+        return not any(en_github(n) or en_gitlab(n) for n in (tag_gh, tag_gl))
 
     exito = esperar(borrado, "tags de prueba eliminados en ambos lados", timeout) and exito
     print("RESULTADO: espejo bidireccional OK" if exito else "RESULTADO: revisar la configuración del espejo")
