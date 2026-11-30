@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>buscar-lavadoras</AssemblyName>
+    <RootNamespace>BuscadorLavadoras</RootNamespace>
+    <Description>Buscador de lavadoras en supermercados, hipermercados y tiendas online</Description>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+
+</Project>
